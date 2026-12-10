@@ -2,27 +2,45 @@ name: Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Which system to build
+        type: choice
+        default: all
+        options: [all, windows, macos, linux]
 
 permissions:
   contents: write
 
 jobs:
+  # decides which systems to build (all of them, unless one was picked in "Run workflow")
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - id: pick
+        env:
+          PLATFORM: ${{ github.event.inputs.platform || 'all' }}
+        run: |
+          ALL='[
+            {"os":"windows-latest","name":"windows","args":""},
+            {"os":"macos-latest","name":"macos","args":"--target universal-apple-darwin"},
+            {"os":"ubuntu-22.04","name":"linux","args":""}
+          ]'
+          if [ "$PLATFORM" = "all" ]; then M="$ALL"
+          else M=$(echo "$ALL" | jq -c --arg p "$PLATFORM" '[.[] | select(.name == $p)]'); fi
+          echo "matrix={\"include\":$(echo "$M" | jq -c .)}" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: plan
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            name: windows
-          - os: macos-latest
-            name: macos
-            args: --target universal-apple-darwin
-          - os: ubuntu-22.04
-            name: linux
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

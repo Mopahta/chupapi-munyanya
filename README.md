@@ -30,7 +30,7 @@ Go to **Releases** and pick your file:
 |---|---|---|
 | Windows | `ChupapiWorm-portable.exe` | No install needed: just run it. Needs WebView2, which Windows 10 and 11 already have. If SmartScreen appears, click *More info → Run anyway*. |
 | Windows | `ChupapiWorm_x.y.z_x64-setup.exe` | Installer version, with a Start menu entry and an uninstaller. |
-| macOS | `ChupapiWorm_x.y.z_universal.dmg` | Works on Intel and Apple Silicon. The first time, **right-click → Open**, because the app isn't signed. |
+| macOS | `ChupapiWorm_x.y.z_universal.dmg` | Works on Intel and Apple Silicon. It isn't signed by Apple, so the first time macOS blocks it: open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. Or run `xattr -cr /Applications/ChupapiWorm.app` in Terminal. |
 | Linux | `.deb` / `.rpm` | For Ubuntu/Debian or Fedora/openSUSE. |
 | Linux | `.AppImage` | Portable: `chmod +x` it and run. It's a bigger file because it carries its own libraries. |
 
