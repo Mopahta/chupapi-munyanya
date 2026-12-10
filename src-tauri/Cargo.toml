@@ -1,0 +1,24 @@
+[package]
+name = "chupapi-worm"
+version = "0.1.1"
+description = "A pink worm that crawls along your taskbar and sings"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "macos-private-api", "image-png"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rodio = { version = "0.23", default-features = false, features = ["playback", "vorbis"] }
+
+# Small, fast release builds
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
