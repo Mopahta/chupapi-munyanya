@@ -82,6 +82,3 @@ src-tauri/
 
 To swap in a different song, keep it the same length as the frames (201 frames ÷ 20 fps ≈ 10 s), or change `FRAME_COUNT` and `FPS` in `src/main.js`.
 
-## Credits
-
-The worm animation and the song come from a TikTok video by [@werton4ix](https://www.tiktok.com/@werton4ix) and are used with permission.
