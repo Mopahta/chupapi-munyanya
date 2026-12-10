@@ -63,8 +63,8 @@ To publish a release:
 1. Bump the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`. The tray menu reads it from there.
 2. Tag and push it:
    ```bash
-   git tag v0.1.1
-   git push origin v0.1.1
+   git tag v0.1.2
+   git push origin v0.1.2
    ```
 
 ## Project layout

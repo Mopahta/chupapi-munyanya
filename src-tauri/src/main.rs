@@ -4,8 +4,9 @@
 
 use std::io::Cursor;
 use std::path::PathBuf;
-use std::sync::mpsc::{channel, Sender};
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
@@ -64,33 +65,52 @@ enum Sound {
     Stop,
 }
 
-/// Audio runs on its own thread, which owns the output device for the whole run.
+/// Audio runs on its own thread. The output device is opened fresh for every song and closed
+/// when it ends: a device kept open from launch stays bound to whatever was the default output
+/// back then (on macOS especially), so after headphones/AirPods/a monitor connect, the output
+/// is switched, or the Mac sleeps, the worm would sing into a dead device and stay silent.
+/// Keeping it closed between songs also stops the app from holding the audio hardware awake.
 fn start_audio_thread() -> Sender<Sound> {
     let (tx, rx) = channel::<Sound>();
     std::thread::spawn(move || {
-        let device = match rodio::DeviceSinkBuilder::open_default_sink() {
-            Ok(d) => d,
-            Err(e) => {
-                eprintln!("no audio output: {e}");
-                // keep draining so senders never block or fail loudly
-                for _ in rx {}
-                return;
-            }
-        };
-        let mut current: Option<rodio::Player> = None;
-        for msg in rx {
-            if let Some(p) = current.take() {
-                p.stop();
-            }
-            if let Sound::Play = msg {
-                match rodio::play(device.mixer(), Cursor::new(SONG)) {
-                    Ok(p) => current = Some(p),
-                    Err(e) => eprintln!("cannot play song: {e}"),
+        // the device must outlive its player, so they are kept together
+        let mut current: Option<(rodio::MixerDeviceSink, rodio::Player)> = None;
+        loop {
+            let msg = match rx.recv_timeout(Duration::from_millis(500)) {
+                Ok(m) => Some(m),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => break,
+            };
+            let finished = current.as_ref().is_some_and(|(_, p)| p.empty());
+            if msg.is_some() || finished {
+                if let Some((_device, p)) = current.take() {
+                    p.stop();
                 }
+            }
+            if let Some(Sound::Play) = msg {
+                current = open_and_play();
             }
         }
     });
     tx
+}
+
+fn open_and_play() -> Option<(rodio::MixerDeviceSink, rodio::Player)> {
+    let mut device = match rodio::DeviceSinkBuilder::open_default_sink() {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("no audio output: {e}");
+            return None;
+        }
+    };
+    device.log_on_drop(false);
+    match rodio::play(device.mixer(), Cursor::new(SONG)) {
+        Ok(p) => Some((device, p)),
+        Err(e) => {
+            eprintln!("cannot play song: {e}");
+            None
+        }
+    }
 }
 
 // ---------------------------------------------------------------- app state
@@ -145,6 +165,22 @@ fn play_song(state: State<AppState>) {
 #[tauri::command]
 fn stop_song(state: State<AppState>) {
     let _ = state.sound.lock().unwrap().send(Sound::Stop);
+}
+
+/// Where the mouse is, in logical px relative to the worm window's top-left corner.
+/// Works even while the window ignores the mouse, so JS can decide when to take it back.
+#[tauri::command]
+fn cursor_in_window(window: WebviewWindow) -> Option<(f64, f64)> {
+    let cursor = window.cursor_position().ok()?;
+    let pos = window.inner_position().ok()?;
+    let scale = window.scale_factor().ok()?;
+    // macOS reports the cursor scaled by the primary display, but the window by its own display,
+    // so convert each to points separately (they differ on mixed Retina / non-Retina setups).
+    #[cfg(target_os = "macos")]
+    let cursor_scale = window.primary_monitor().ok().flatten().map_or(scale, |m| m.scale_factor());
+    #[cfg(not(target_os = "macos"))]
+    let cursor_scale = scale;
+    Some((cursor.x / cursor_scale - pos.x as f64 / scale, cursor.y / cursor_scale - pos.y as f64 / scale))
 }
 
 #[tauri::command]
@@ -258,7 +294,7 @@ fn main() {
             let _ = app.emit("sing", ());
         }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
-        .invoke_handler(tauri::generate_handler![get_settings, play_song, stop_song, show_menu])
+        .invoke_handler(tauri::generate_handler![get_settings, play_song, stop_song, show_menu, cursor_in_window])
         .setup(|app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory); // no Dock icon

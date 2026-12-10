@@ -7,7 +7,7 @@ const { LogicalPosition, LogicalSize } = window.__TAURI__.dpi;
 
 const win = getCurrentWindow();
 const canvas = document.getElementById("worm");
-const ctx = canvas.getContext("2d");
+const ctx = canvas.getContext("2d", { willReadFrequently: true });   // read back for click-through
 
 const FRAME_COUNT = 201;
 const FPS = 20;                                  // singing animation frame rate
@@ -212,6 +212,42 @@ canvas.addEventListener("contextmenu", (e) => {
   invoke("show_menu");
 });
 
+// ------------------------------------------------------------------ click-through
+// The window is a transparent rectangle much bigger than the worm. Only the worm's own pixels
+// should catch the mouse; everywhere else clicks go to whatever is underneath (Dock, taskbar, apps).
+let ignoring = null;           // last value sent to setIgnoreCursorEvents
+let hitBusy = false;
+
+function overWorm(px, py) {
+  if (px < 0 || py < 0 || px >= winW || py >= winH) return false;
+  const dpr = canvas.width / winW;
+  const r = Math.round(4 * dpr);                      // a few px of slack around the outline
+  const cx = Math.round(px * dpr), cy = Math.round(py * dpr);
+  const x0 = Math.max(0, cx - r), y0 = Math.max(0, cy - r);
+  const w = Math.min(canvas.width, cx + r + 1) - x0, h = Math.min(canvas.height, cy + r + 1) - y0;
+  if (w <= 0 || h <= 0) return false;
+  const a = ctx.getImageData(x0, y0, w, h).data;
+  for (let i = 3; i < a.length; i += 4) if (a[i] > 24) return true;
+  return false;
+}
+
+async function updateClickThrough() {
+  if (hitBusy) return;
+  hitBusy = true;
+  try {
+    let ignore = false;                                // while dragging, keep the mouse
+    if (!drag) {
+      const p = await invoke("cursor_in_window");
+      ignore = !(p && overWorm(p[0], p[1]));
+    }
+    if (ignore !== ignoring) {
+      ignoring = ignore;
+      await win.setIgnoreCursorEvents(ignore);
+    }
+  } catch (e) { /* try again next time */ }
+  finally { hitBusy = false; }
+}
+
 // ------------------------------------------------------------------ start
 async function start() {
   settings = await invoke("get_settings");
@@ -236,6 +272,7 @@ async function start() {
   });
 
   setInterval(tick, 33);              // ~30 updates per second
+  setInterval(updateClickThrough, 50);
   setInterval(refreshArea, 3000);     // follow taskbar / resolution changes
 }
 
