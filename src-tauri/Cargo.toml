@@ -1,6 +1,6 @@
 [package]
 name = "chupapi-worm"
-version = "0.1.2"
+version = "0.1.3"
 description = "A pink worm that crawls along your taskbar and sings"
 edition = "2021"
 
