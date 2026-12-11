@@ -45,9 +45,19 @@ fn settings_path<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
     app.path().app_config_dir().ok().map(|d| d.join("settings.json"))
 }
 
+/// The bundle id used to be "com.chupapiworm.app" (v0.1.1 and earlier). Its config folder sits next to the
+/// current one, so settings saved by an older version are picked up from there once.
+const OLD_IDENTIFIER: &str = "com.chupapiworm.app";
+
 fn load_settings<R: Runtime>(app: &AppHandle<R>) -> Settings {
-    settings_path(app)
-        .and_then(|p| std::fs::read_to_string(p).ok())
+    let path = settings_path(app);
+    let old = path.as_ref().and_then(|p| {
+        let dir = p.parent()?.parent()?.join(OLD_IDENTIFIER);
+        Some(dir.join("settings.json"))
+    });
+    path.into_iter()
+        .chain(old)
+        .find_map(|p| std::fs::read_to_string(p).ok())
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default()
 }
