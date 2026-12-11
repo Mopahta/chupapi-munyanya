@@ -106,7 +106,16 @@ fn start_audio_thread() -> Sender<Sound> {
 }
 
 fn open_and_play() -> Option<(rodio::MixerDeviceSink, rodio::Player)> {
-    let mut device = match rodio::DeviceSinkBuilder::open_default_sink() {
+    // Rodio's fixed buffer can exceed a Bluetooth headset's maximum. Let Core Audio
+    // choose the buffer on the selected output before trying Rodio's usual fallback.
+    #[cfg(target_os = "macos")]
+    let output = rodio::DeviceSinkBuilder::from_default_device()
+        .and_then(|builder| builder.with_buffer_size(rodio::cpal::BufferSize::Default).open_stream())
+        .or_else(|_| rodio::DeviceSinkBuilder::open_default_sink());
+    #[cfg(not(target_os = "macos"))]
+    let output = rodio::DeviceSinkBuilder::open_default_sink();
+
+    let mut device = match output {
         Ok(d) => d,
         Err(e) => {
             eprintln!("no audio output: {e}");
